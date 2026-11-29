@@ -256,13 +256,6 @@ int read_block_header(struct bunzip_data *bd, struct bwdata *bw)
 	size_t minLen;
 	size_t maxLen;
 	int pp;
-#if defined(__M2__)
-	int int_array = sizeof(int);
-	int group_data_array = sizeof(struct group_data);
-#else
-	int int_array = 1;
-	int group_data_array = 1;
-#endif
 	size_t hold;
 	// Read in header signature and CRC (which is stored big endian)
 	ii = get_bits(bd, 24);
@@ -430,23 +423,22 @@ int read_block_header(struct bunzip_data *bd, struct bwdata *bw)
 		 * limit[] indicates the largest numerical value a symbol with a given
 		 * number of bits can have.  It lets us know when to stop reading.
 		 *
-		 * To use these, keep reading bits until value <= limit[bitcount] or
+		 * Code lengths start at 1; base and limit store length n at index n - 1.
+		 * Keep reading bits until value <= limit[bitcount - 1] or
 		 * youve read over 20 bits (error).  Then the decoded symbol
-		 * equals permute[hufcode_value - base[hufcode_bitcount]].
+		 * equals permute[hufcode_value - base[bitcount - 1]].
 		 */
-		hufGroup = bd->groups + (group_data_array * jj);
+		hufGroup = bd->groups;
+		hufGroup += jj;
 		require(minLen > 0, "hufGroup minLen can't have negative values\n");
 		require(minLen <= MAX_HUFCODE_BITS, "hufGroup minLen can't exceed MAX_HUFCODE_BITS\n");
 		hufGroup->minLen = minLen;
 		require(maxLen > 0, "hufGroup maxLen can't have negative values\n");
 		require(maxLen <= MAX_HUFCODE_BITS, "hufGroup maxLen can't exceed MAX_HUFCODE_BITS\n");
 		hufGroup->maxLen = maxLen;
-		// Note that minLen cant be smaller than 1, so we adjust the base
-		// and limit array pointers so were not always wasting the first
-		// entry.  We do this again when using them (during symbol decoding).
-		base = hufGroup->base - (int_array * 1);
-		require(0 <= base, "can't have a negative hufGroup->base\n");
-		limit = hufGroup->limit - (int_array * 1);
+		base = hufGroup->base;
+		require(NULL != base, "missing hufGroup->base\n");
+		limit = hufGroup->limit;
 		// zero temp[] and limit[], and calculate permute[]
 		pp = 0;
 
@@ -454,7 +446,7 @@ int read_block_header(struct bunzip_data *bd, struct bwdata *bw)
 		{
 			require(MAX_HUFCODE_BITS >= ii, "Invalid HUFCODE_BITS length\n");
 			temp[ii] = 0;
-			limit[ii] = 0;
+			limit[ii - 1] = 0;
 
 			for(hh = 0; hh < symCount; hh += 1)
 			{
@@ -484,15 +476,15 @@ int read_block_header(struct bunzip_data *bd, struct bwdata *bw)
 		for(ii = minLen; ii < maxLen; ii += 1)
 		{
 			pp += temp[ii];
-			limit[ii] = pp - 1;
+			limit[ii - 1] = pp - 1;
 			pp = pp << 1;
 			hh += temp[ii];
-			base[ii + 1] = pp - hh;
+			base[ii] = pp - hh;
 		}
 
-		limit[maxLen] = pp + temp[maxLen] - 1;
-		limit[maxLen + 1] = INT_MAX;
-		base[minLen] = 0;
+		limit[maxLen - 1] = pp + temp[maxLen] - 1;
+		limit[maxLen] = INT_MAX;
+		base[minLen - 1] = 0;
 	}
 
 	free(length);
@@ -524,13 +516,6 @@ int read_huffman_data(struct bunzip_data *bd, struct bwdata *bw)
 	unsigned hh;
 	unsigned *dbuf = bw->dbuf;
 	unsigned uc;
-#if defined(__M2__)
-	int int_array = sizeof(int);
-	int group_data_array = sizeof(struct group_data);
-#else
-	int int_array = 1;
-	int group_data_array = 1;
-#endif
 	// Weve finished reading and digesting the block header.  Now read this
 	// blocks huffman coded symbols from the file and undo the huffman coding
 	// and run length encoding, saving the result into dbuf[dbufCount++] = uc
@@ -569,11 +554,12 @@ int read_huffman_data(struct bunzip_data *bd, struct bwdata *bw)
 				return RETVAL_DATA_ERROR;
 			}
 
-			hufGroup = bd->groups + (group_data_array * bd->selectors[selector]);
+			hufGroup = bd->groups;
+			hufGroup += bd->selectors[selector];
 			selector += 1;
-			base = hufGroup->base - (int_array * 1);
-			require(0 <= base, "can't have negative hufGroup->base\n");
-			limit = hufGroup->limit - (int_array * 1);
+			base = hufGroup->base;
+			require(NULL != base, "missing hufGroup->base\n");
+			limit = hufGroup->limit;
 		}
 		else
 		{
@@ -584,7 +570,7 @@ int read_huffman_data(struct bunzip_data *bd, struct bwdata *bw)
 		ii = hufGroup->minLen;
 		jj = get_bits(bd, ii);
 
-		while(jj > limit[ii])
+		while(jj > limit[ii - 1])
 		{
 			// if (ii > hufGroup->maxLen) return RETVAL_DATA_ERROR;
 			ii += 1;
@@ -605,7 +591,7 @@ int read_huffman_data(struct bunzip_data *bd, struct bwdata *bw)
 		}
 
 		// Huffman decode jj into nextSym (with bounds checking)
-		jj -= base[ii];
+		jj -= base[ii - 1];
 
 		if(ii > hufGroup->maxLen || jj >= MAX_SYMBOLS)
 		{
