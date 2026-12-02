@@ -115,11 +115,7 @@ char **copy_environment(char **newenv, char *variable) {
 		memcpy(*newenv, variable, var_len);
 		(*newenv)[var_len] = '=';
 		strcpy(*newenv + var_len + 1, var_contents);
-#ifdef __M2__
-		return newenv + sizeof(char *);
-#else
-		return newenv + 1;
-#endif
+		newenv += 1;
 	}
 	return newenv;
 }
@@ -204,13 +200,10 @@ int main(int argc, char **argv)
 	newenv_end[1] = NULL;
 
 
-#ifdef __M2__
+	argv += 1;
 #if __uefi__
-	return spawn (argv[1], argv + sizeof(char *), newenv);
+	return spawn (argv[0], argv, newenv);
 #else
-	return execve (argv[1], argv + sizeof(char *), newenv);
-#endif
-#else
-	return execve (argv[1], argv + 1, newenv);
+	return execve (argv[0], argv, newenv);
 #endif
 }
