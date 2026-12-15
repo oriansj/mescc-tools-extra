@@ -17,6 +17,15 @@
 
 set -ex
 
+mkdir -p bin/tests/copy
+printf first > bin/tests/longname
+printf second > bin/tests/b
+bin/cp bin/tests/longname -v bin/tests/b bin/tests/copy
+cmp bin/tests/longname bin/tests/copy/longname
+cmp bin/tests/b bin/tests/copy/b
+rm bin/tests/longname bin/tests/b bin/tests/copy/longname bin/tests/copy/b
+rmdir bin/tests/copy
+
 check_no_crash()
 {
 	name="$1"
